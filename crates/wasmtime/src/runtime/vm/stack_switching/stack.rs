@@ -91,8 +91,7 @@ impl VMContinuationStack {
     /// of which the top `size` are usable. Also records the growth policy
     /// for the signal handler.
     pub fn new_growable(size: usize, reserve: usize, step: usize, doubling: bool) -> Result<Self> {
-        let page = crate::runtime::vm::host_page_size();
-        WASMFX_GROW_STEP.store(step.max(page).next_multiple_of(page), Relaxed);
+        WASMFX_GROW_STEP.store(step, Relaxed);
         WASMFX_GROW_DOUBLING.store(doubling, Relaxed);
         Ok(Self(imp::VMContinuationStack::new_growable(size, reserve)?))
     }
@@ -116,7 +115,10 @@ impl VMContinuationStack {
 
     /// [wasmfx] (number of growths, total bytes grown) in this process.
     pub fn wasmfx_growth_stats() -> (usize, usize) {
-        (WASMFX_GROWTHS.load(Relaxed), WASMFX_GROWN_BYTES.load(Relaxed))
+        (
+            WASMFX_GROWTHS.load(Relaxed),
+            WASMFX_GROWN_BYTES.load(Relaxed),
+        )
     }
 
     /// Returns a stack of size 0.

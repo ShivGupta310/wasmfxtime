@@ -51,11 +51,16 @@ pub struct CodeMemory {
 
     /// [wasmfx] Function table for this image, filled once the Module is
     /// built, so the signal handler can find function start addresses.
-    func_table: std::sync::OnceLock<alloc::sync::Arc<wasmtime_environ::CompiledFunctionsTable>>,
+    func_table: core::sync::atomic::AtomicPtr<wasmtime_environ::CompiledFunctionsTable>,
 }
 
 impl Drop for CodeMemory {
     fn drop(&mut self) {
+        // [wasmfx] Release the function table reference held in `func_table`.
+        let table = *self.func_table.get_mut();
+        if !table.is_null() {
+            drop(unsafe { alloc::sync::Arc::from_raw(table) });
+        }
         // If there is a custom code memory handler, restore the
         // original (non-executable) state of the memory.
         //
@@ -294,7 +299,7 @@ impl CodeMemory {
             wasm_data,
             wasm_bytecode,
             wasm_bytecode_ends,
-            func_table: std::sync::OnceLock::new(),
+            func_table: core::sync::atomic::AtomicPtr::new(core::ptr::null_mut()),
         })
     }
 
@@ -739,19 +744,35 @@ fn subslice_range(inner: &[u8], outer: &[u8]) -> Range<usize> {
     start..start + inner.len()
 }
 
-
-// [wasmfx] Access to the function table from the trap handler.
+// [wasmfx] Access to the function table from the trap handler. Stored as an
+// atomic pointer (an `Arc` turned into a raw pointer) rather than a
+// `OnceLock`: reading it is a single atomic load, which works without `std`
+// and is safe inside a signal handler, where taking a lock could deadlock.
 impl CodeMemory {
     pub(crate) fn set_func_table(
         &self,
         table: alloc::sync::Arc<wasmtime_environ::CompiledFunctionsTable>,
     ) {
-        let _ = self.func_table.set(table);
+        use core::sync::atomic::Ordering;
+        let new = alloc::sync::Arc::into_raw(table).cast_mut();
+        if self
+            .func_table
+            .compare_exchange(
+                core::ptr::null_mut(),
+                new,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            )
+            .is_err()
+        {
+            // Already set: release the extra reference.
+            drop(unsafe { alloc::sync::Arc::from_raw(new) });
+        }
     }
 
-    pub(crate) fn func_table(
-        &self,
-    ) -> Option<&alloc::sync::Arc<wasmtime_environ::CompiledFunctionsTable>> {
-        self.func_table.get()
+    pub(crate) fn func_table(&self) -> Option<&wasmtime_environ::CompiledFunctionsTable> {
+        let table = self.func_table.load(core::sync::atomic::Ordering::Acquire);
+        // SAFETY: once set, the pointer stays valid until `CodeMemory` is dropped.
+        unsafe { table.as_ref() }
     }
 }

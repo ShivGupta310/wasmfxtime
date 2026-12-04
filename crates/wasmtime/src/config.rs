@@ -991,7 +991,6 @@ impl Config {
         self
     }
 
-
     /// [wasmfx] Address space, in bytes, to reserve for each on-demand
     /// continuation stack so that it can grow in place. Only the top
     /// `async_stack_size` bytes are usable at first; the rest is committed

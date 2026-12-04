@@ -2800,14 +2800,6 @@ impl<T> Drop for Store<T> {
 
 impl Drop for StoreOpaque {
     fn drop(&mut self) {
-
-        // [wasmfx] Growth statistics for benchmarking: set WASMFX_STATS=1.
-        #[cfg(feature = "std")]
-        if std::env::var_os("WASMFX_STATS").is_some() {
-            let (growths, bytes) = crate::vm::VMContinuationStack::wasmfx_growth_stats();
-            eprintln!("[wasmfx-stats] growths={growths} grown_bytes={bytes}");
-        }
-
         // NB it's important that this destructor does not access `self.data`.
         // That is deallocated by `Drop for Store<T>` above.
         unsafe {

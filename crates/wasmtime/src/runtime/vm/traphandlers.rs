@@ -34,18 +34,6 @@ use core::num::NonZeroU32;
 use core::ptr::{self, NonNull};
 use wasmtime_unwinder::Handler;
 
-/// [wasmfx] Debug messages from the overflow/growth path. Compiled out unless
-/// the engine is built with `WASMFX_DEBUG=1 cargo build ...`, so a normal
-/// build pays nothing (important for benchmarking the growth path).    
-const WASMFX_DEBUG: bool = option_env!("WASMFX_DEBUG").is_some();
-
-#[inline(always)]
-fn wasmfx_log(msg: &[u8]) {
-    if WASMFX_DEBUG {
-        unsafe { libc::write(2, msg.as_ptr().cast(), msg.len()) };
-    }
-}
-
 #[cfg(feature = "debug")]
 pub(crate) use self::backtrace::Activation;
 pub use self::backtrace::Backtrace;
@@ -1227,9 +1215,9 @@ impl CallThreadState {
                         if stack.is_from_raw_parts() {
                             None
                         } else {
-                            stack.range().map(|r| {
-                                r.start..r.start + crate::runtime::vm::host_page_size()
-                            })
+                            stack
+                                .range()
+                                .map(|r| r.start..r.start + crate::runtime::vm::host_page_size())
                         }
                     }
                     _ => None,
@@ -1237,11 +1225,12 @@ impl CallThreadState {
             };
             if let (Some(addr), Some(guard)) = (faulting_addr, guard) {
                 if guard.contains(&addr) {
-                    wasmfx_log(b"[wasmfx] SIGSEGV in CONTINUATION guard page -> StackOverflow\n");
                     self.set_jit_trap(
                         regs,
                         None,
-                        wasmtime_environ::CompiledTrap::Normal(wasmtime_environ::Trap::StackOverflow),
+                        wasmtime_environ::CompiledTrap::Normal(
+                            wasmtime_environ::Trap::StackOverflow,
+                        ),
                     );
                     return TrapTest::Trap(self.entry_trap_handler());
                 }
@@ -1258,7 +1247,12 @@ impl CallThreadState {
 
         // [wasmfx] Stack-overflow hook. On a continuation, try to grow by
         // lowering the stack limit, then restart the overflowing function.
-        #[cfg(all(has_native_signals, target_os = "linux", target_arch = "x86_64", not(miri)))]
+        #[cfg(all(
+            has_native_signals,
+            target_os = "linux",
+            target_arch = "x86_64",
+            not(miri)
+        ))]
         if matches!(
             trap,
             wasmtime_environ::CompiledTrap::Normal(wasmtime_environ::Trap::StackOverflow)
@@ -1268,7 +1262,6 @@ impl CallThreadState {
             {
                 return TrapTest::Retry(retry);
             }
-            wasmfx_log(b"[wasmfx] stack overflow: cannot grow, trapping\n");
         }
 
         // If all that passed then this is indeed a wasm trap, so return the
@@ -1757,7 +1750,12 @@ pub(crate) mod tls {
 }
 
 // [wasmfx] Growable continuation stacks (prototype, x86_64 Linux only).
-#[cfg(all(has_native_signals, target_os = "linux", target_arch = "x86_64", not(miri)))]
+#[cfg(all(
+    has_native_signals,
+    target_os = "linux",
+    target_arch = "x86_64",
+    not(miri)
+))]
 impl CallThreadState {
     /// Space always left free at the bottom of the stack for host code.
     const WASMFX_HOST_HEADROOM: usize = 64 * 1024;
@@ -1791,7 +1789,6 @@ impl CallThreadState {
             let loc = table.func_loc(key)?;
             let func_start = pc - text_offset + loc.start as usize;
             if *(func_start as *const u8) != 0x55 {
-                wasmfx_log(b"[wasmfx] function start does not look like push rbp\n");
                 return None;
             }
 
@@ -1803,7 +1800,10 @@ impl CallThreadState {
             if old_limit <= floor {
                 return None; // no room left: a real overflow
             }
-            let step = crate::vm::VMContinuationStack::wasmfx_grow_step(range.end - old_limit);
+            let page = crate::runtime::vm::host_page_size();
+            let step = crate::vm::VMContinuationStack::wasmfx_grow_step(range.end - old_limit)
+                .max(page)
+                .next_multiple_of(page);
             let new_limit = old_limit.saturating_sub(step).max(floor);
             // [wasmfx] Real growth: make the newly allowed region usable
             // *before* moving the limit into it. Host code may run up to
@@ -1818,7 +1818,6 @@ impl CallThreadState {
                 libc::PROT_READ | libc::PROT_WRITE,
             ) != 0
             {
-                wasmfx_log(b"[wasmfx] mprotect failed, cannot grow\n");
                 return None;
             }
             // [wasmfx] Let large growth chunks use transparent huge pages. The
@@ -1838,13 +1837,16 @@ impl CallThreadState {
             }
             *(*vsc).stack_limit.get() = new_limit; // the live limit the prologue reads
             (*contref).common_stack_information.limits.stack_limit = new_limit; // saved copy
-            
+
             crate::vm::VMContinuationStack::wasmfx_record_growth(old_limit - new_limit);
-            wasmfx_log(b"[wasmfx] grew continuation stack limit, retrying\n");
 
             // 4. Undo `push rbp; mov rbp, rsp` and restart the function.
             let saved_fp = *(fp as *const usize);
-            Some(Handler { pc: func_start, sp: fp + 8, fp: saved_fp })
+            Some(Handler {
+                pc: func_start,
+                sp: fp + 8,
+                fp: saved_fp,
+            })
         }
     }
 }

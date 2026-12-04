@@ -222,7 +222,6 @@ impl VMContinuationStack {
                 allocator: Allocator::Mmap,
             };
 
-
             // [wasmfx] No transparent huge pages for continuation stacks. The
             // 64 MiB reservation comes back 2 MiB-aligned, so with THP=always
             // the kernel backs the usable top 2 MiB with a single huge page on
