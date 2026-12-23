@@ -262,6 +262,7 @@ pub fn cont_new(
         result_count,
         gc_refs,
         runtime_headroom,
+        stack_size,
     )?;
 
     // Now that the initial stack pointer was set by the initialization

@@ -209,6 +209,7 @@ impl VMContinuationStack {
         return_value_count: u32,
         gc_refs: bool,
         runtime_headroom: usize,
+        initial_size: usize,
     ) -> Result<()> {
         self.0.initialize(
             func_ref,
@@ -218,6 +219,7 @@ impl VMContinuationStack {
             return_value_count,
             gc_refs,
             runtime_headroom,
+            initial_size,
         )
     }
 }

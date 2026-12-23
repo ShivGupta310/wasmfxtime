@@ -387,6 +387,7 @@ impl VMContinuationStack {
         return_value_count: u32,
         gc_refs: bool,
         runtime_headroom: usize,
+        initial_size: usize,
     ) -> Result<()> {
         let layout = ContinuationStackLayout::new(
             parameter_count,
@@ -404,7 +405,9 @@ impl VMContinuationStack {
             // not writable. Thus, we subtract the guard page to
             // calculate the effective usable stack space.
             {
-                self.len.saturating_sub(host_page_size())
+                self.len
+                    .saturating_sub(host_page_size())
+                    .min(initial_size.next_multiple_of(host_page_size()))
             }
             Allocator::Custom => self.len,
         };

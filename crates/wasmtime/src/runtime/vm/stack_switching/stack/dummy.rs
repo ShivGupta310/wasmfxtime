@@ -73,6 +73,7 @@ impl VMContinuationStack {
         _return_value_count: u32,
         _gc_refs: bool,
         _runtime_headroom: usize,
+        _initial_size: usize,
     ) -> Result<()> {
         Ok(())
     }
