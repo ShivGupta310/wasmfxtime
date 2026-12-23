@@ -770,6 +770,12 @@ impl CodeMemory {
         }
     }
 
+    #[cfg(all(
+        has_native_signals,
+        target_os = "linux",
+        target_arch = "x86_64",
+        not(miri)
+    ))]
     pub(crate) fn func_table(&self) -> Option<&wasmtime_environ::CompiledFunctionsTable> {
         let table = self.func_table.load(core::sync::atomic::Ordering::Acquire);
         // SAFETY: once set, the pointer stays valid until `CodeMemory` is dropped.
