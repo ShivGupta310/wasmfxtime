@@ -68,6 +68,7 @@ wasmfx-stack-pooling = [
   "stack-switching",
   "wasmtime/wasmfx-stack-pooling",
 ]
+wasmfx-growable-stacks = ["stack-switching", "wasmtime/wasmfx-growable-stacks"]
 component-model = ["wasmtime/component-model"]
 component-model-async = ["component-model", "async", "wasmtime/component-model-async"]
 pulley = ["wasmtime/pulley"]
