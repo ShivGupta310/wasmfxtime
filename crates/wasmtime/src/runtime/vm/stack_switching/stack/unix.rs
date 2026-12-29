@@ -169,6 +169,7 @@ pub struct VMContinuationStack {
 
 impl VMContinuationStack {
     /// A fixed-size stack, as upstream: `size` usable bytes plus a guard page.
+    #[cfg(not(has_growable_stacks))]
     pub fn new(size: usize) -> io::Result<Self> {
         Self::new_growable(size, 0)
     }

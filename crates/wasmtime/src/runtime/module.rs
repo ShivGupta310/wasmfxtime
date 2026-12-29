@@ -551,6 +551,7 @@ impl Module {
         serializable: bool,
     ) -> Result<Self> {
         // [wasmfx] Let the trap handler find function starts in this code.
+        #[cfg(has_growable_stacks)]
         code.set_func_table(index.clone());
         let checksum = info.checksum;
         let module = CompiledModule::from_artifacts(code.clone(), info, index, engine.profiler())?;

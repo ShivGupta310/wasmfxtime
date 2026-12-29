@@ -66,15 +66,13 @@ cfg_select! {
     }
 }
 
-// [wasmfx] Growth policy and statistics for growable continuation stacks.
-// Process-global atomics: set from the engine `Config` when a growable stack
-// is created and read by the signal handler, where only atomics are safe.
-// With several engines in one process, the last to create a stack wins.
-use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
-static WASMFX_GROW_STEP: AtomicUsize = AtomicUsize::new(64 << 10);
-static WASMFX_GROW_DOUBLING: AtomicBool = AtomicBool::new(true);
-static WASMFX_GROWTHS: AtomicUsize = AtomicUsize::new(0);
-static WASMFX_GROWN_BYTES: AtomicUsize = AtomicUsize::new(0);
+/// [wasmfx] Address space reserved for each growable continuation stack.
+#[cfg(has_growable_stacks)]
+const WASMFX_RESERVE_SIZE: usize = 64 << 20;
+
+/// [wasmfx] The least a continuation stack grows by on overflow.
+#[cfg(has_growable_stacks)]
+const WASMFX_MIN_GROWTH: usize = 64 << 10;
 
 /// Represents an execution stack to use for a fiber.
 #[derive(Debug)]
@@ -83,42 +81,21 @@ pub struct VMContinuationStack(imp::VMContinuationStack);
 
 impl VMContinuationStack {
     /// Creates a new fiber stack of the given size.
+    ///
+    /// [wasmfx] With growable stacks, `size` is only the initial size.
     pub fn new(size: usize) -> Result<Self> {
-        Ok(Self(imp::VMContinuationStack::new(size)?))
+        #[cfg(has_growable_stacks)]
+        let stack = imp::VMContinuationStack::new_growable(size, WASMFX_RESERVE_SIZE)?;
+        #[cfg(not(has_growable_stacks))]
+        let stack = imp::VMContinuationStack::new(size)?;
+        Ok(Self(stack))
     }
 
-    /// [wasmfx] Creates a growable stack: `reserve` bytes of address space,
-    /// of which the top `size` are usable. Also records the growth policy
-    /// for the signal handler.
-    pub fn new_growable(size: usize, reserve: usize, step: usize, doubling: bool) -> Result<Self> {
-        WASMFX_GROW_STEP.store(step, Relaxed);
-        WASMFX_GROW_DOUBLING.store(doubling, Relaxed);
-        Ok(Self(imp::VMContinuationStack::new_growable(size, reserve)?))
-    }
-
-    /// [wasmfx] How far to grow on the next overflow, given how many bytes
-    /// of the stack are already committed. Signal-safe (atomics only).
+    /// [wasmfx] How far to grow on the next overflow: double the stack, given
+    /// how many bytes are already committed.
+    #[cfg(has_growable_stacks)]
     pub fn wasmfx_grow_step(committed: usize) -> usize {
-        let step = WASMFX_GROW_STEP.load(Relaxed);
-        if WASMFX_GROW_DOUBLING.load(Relaxed) {
-            step.max(committed)
-        } else {
-            step
-        }
-    }
-
-    /// [wasmfx] Counts one growth of `bytes`. Signal-safe.
-    pub fn wasmfx_record_growth(bytes: usize) {
-        WASMFX_GROWTHS.fetch_add(1, Relaxed);
-        WASMFX_GROWN_BYTES.fetch_add(bytes, Relaxed);
-    }
-
-    /// [wasmfx] (number of growths, total bytes grown) in this process.
-    pub fn wasmfx_growth_stats() -> (usize, usize) {
-        (
-            WASMFX_GROWTHS.load(Relaxed),
-            WASMFX_GROWN_BYTES.load(Relaxed),
-        )
+        committed.max(WASMFX_MIN_GROWTH)
     }
 
     /// Returns a stack of size 0.

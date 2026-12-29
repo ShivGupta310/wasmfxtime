@@ -68,6 +68,13 @@ fn main() {
         && cfg!(feature = "async")
         && cfg!(feature = "std");
 
+    // [wasmfx] Whether continuation stacks can grow on overflow.
+    let has_growable_stacks = cfg!(feature = "wasmfx-growable-stacks")
+        && has_native_signals
+        && cfg_is("target_os", "linux")
+        && target_arch == "x86_64";
+    custom_cfg("has_growable_stacks", has_growable_stacks);
+
     custom_cfg("has_native_signals", has_native_signals);
     custom_cfg("has_virtual_memory", has_virtual_memory);
     custom_cfg("has_custom_fiber", has_custom_fiber);

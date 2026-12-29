@@ -329,6 +329,9 @@ wasmfx-stack-pooling = [
   "stack-switching",
 ]
 
+# Enables experimental WasmFX continuation stacks that grow when close to overflow.
+wasmfx-growable-stacks = ["stack-switching"]
+
 # Controls whether backtraces will attempt to parse DWARF information in
 # WebAssembly modules and components to provide filenames and line numbers in
 # stack traces.

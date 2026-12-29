@@ -73,7 +73,7 @@ pub(crate) enum TrapTest {
     Trap(Handler),
     /// [wasmfx] Resume at the given pc/sp/fp, leaving every other register
     /// untouched. Used to restart a function after growing its stack.
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(has_growable_stacks)]
     Retry(Handler),
 }
 
@@ -1204,7 +1204,7 @@ impl CallThreadState {
         // which is the lowest host page of the mapping (mmap-allocated stacks
         // only). A fault there is a continuation stack overflow that bypassed
         // the prologue check: turn it into a StackOverflow trap.
-        #[cfg(all(has_native_signals, unix, not(miri)))]
+        #[cfg(has_growable_stacks)]
         {
             use crate::runtime::vm::stack_switching::VMStackChain;
             let guard = unsafe {
@@ -1247,12 +1247,7 @@ impl CallThreadState {
 
         // [wasmfx] Stack-overflow hook. On a continuation, try to grow by
         // lowering the stack limit, then restart the overflowing function.
-        #[cfg(all(
-            has_native_signals,
-            target_os = "linux",
-            target_arch = "x86_64",
-            not(miri)
-        ))]
+        #[cfg(has_growable_stacks)]
         if matches!(
             trap,
             wasmtime_environ::CompiledTrap::Normal(wasmtime_environ::Trap::StackOverflow)
@@ -1750,12 +1745,7 @@ pub(crate) mod tls {
 }
 
 // [wasmfx] Growable continuation stacks (prototype, x86_64 Linux only).
-#[cfg(all(
-    has_native_signals,
-    target_os = "linux",
-    target_arch = "x86_64",
-    not(miri)
-))]
+#[cfg(has_growable_stacks)]
 impl CallThreadState {
     /// Space always left free at the bottom of the stack for host code.
     const WASMFX_HOST_HEADROOM: usize = 64 * 1024;
@@ -1837,8 +1827,6 @@ impl CallThreadState {
             }
             *(*vsc).stack_limit.get() = new_limit; // the live limit the prologue reads
             (*contref).common_stack_information.limits.stack_limit = new_limit; // saved copy
-
-            crate::vm::VMContinuationStack::wasmfx_record_growth(old_limit - new_limit);
 
             // 4. Undo `push rbp; mov rbp, rsp` and restart the function.
             let saved_fp = *(fp as *const usize);

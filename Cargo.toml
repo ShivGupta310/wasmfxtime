@@ -559,6 +559,10 @@ wasmfx-stack-pooling = [
   "wasmtime/wasmfx-stack-pooling",
   "wasmtime-cli-flags/wasmfx-stack-pooling",
 ]
+wasmfx-growable-stacks = [
+  "stack-switching",
+  "wasmtime/wasmfx-growable-stacks",
+]
 profile-pulley = ["wasmtime/profile-pulley"]
 component-model-async = [
   "wasmtime-cli-flags?/component-model-async",
