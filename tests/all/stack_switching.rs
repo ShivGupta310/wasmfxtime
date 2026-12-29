@@ -1436,3 +1436,96 @@ fn cont_new_rejects_signature_without_runtime_headroom() -> Result<()> {
 
     Ok(())
 }
+
+/// Continuation stacks that grow on overflow. Each test starts with a 32 KiB
+/// stack, far too small for the recursion it performs.
+#[cfg(feature = "wasmfx-growable-stacks")]
+mod growable_stacks {
+    use wasmtime::*;
+
+    fn run(wat: &str) -> Result<i32> {
+        let mut config = Config::new();
+        config
+            .wasm_function_references(true)
+            .wasm_stack_switching(true)
+            .async_stack_size(32 << 10)
+            .max_wasm_stack(4 << 10);
+        let engine = Engine::new(&config)?;
+        let module = Module::new(&engine, wat)?;
+        let mut store = Store::new(&engine, ());
+        let instance = Instance::new(&mut store, &module, &[])?;
+        let run = instance.get_typed_func::<(), i32>(&mut store, "run")?;
+        run.call(&mut store, ())
+    }
+
+    #[test]
+    #[cfg_attr(miri, ignore)]
+    fn deep_recursion() -> Result<()> {
+        let result = run(r#"
+            (module
+              (type $ft (func (result i32)))
+              (type $ct (cont $ft))
+              (elem declare func $body)
+              (func $count (param i32) (result i32)
+                (if (result i32) (i32.eqz (local.get 0))
+                  (then (i32.const 0))
+                  (else
+                    (i32.add
+                      (i32.const 1)
+                      (call $count (i32.sub (local.get 0) (i32.const 1)))))))
+              (func $body (type $ft) (call $count (i32.const 100000)))
+              (func (export "run") (result i32)
+                (resume $ct (cont.new $ct (ref.func $body)))))
+        "#)?;
+        assert_eq!(result, 100_000);
+        Ok(())
+    }
+
+    /// Suspends at the bottom of a grown stack, then resumes and unwinds it.
+    #[test]
+    #[cfg_attr(miri, ignore)]
+    fn suspend_on_grown_stack() -> Result<()> {
+        let result = run(r#"
+            (module
+              (type $ft (func (result i32)))
+              (type $ct (cont $ft))
+              (tag $yield)
+              (elem declare func $body)
+              (func $count (param i32) (result i32)
+                (if (result i32) (i32.eqz (local.get 0))
+                  (then (suspend $yield) (i32.const 0))
+                  (else
+                    (i32.add
+                      (i32.const 1)
+                      (call $count (i32.sub (local.get 0) (i32.const 1)))))))
+              (func $body (type $ft) (call $count (i32.const 100000)))
+              (func (export "run") (result i32)
+                (local $k (ref null $ct))
+                (block $handler (result (ref $ct))
+                  (return
+                    (resume $ct (on $yield $handler)
+                      (cont.new $ct (ref.func $body)))))
+                (local.set $k)
+                (resume $ct (local.get $k))))
+        "#)?;
+        assert_eq!(result, 100_000);
+        Ok(())
+    }
+
+    /// Growth stops at the end of the reservation: still a clean trap.
+    #[test]
+    #[cfg_attr(miri, ignore)]
+    fn infinite_recursion_traps() {
+        let error = run(r#"
+            (module
+              (type $ft (func (result i32)))
+              (type $ct (cont $ft))
+              (elem declare func $body)
+              (func $body (type $ft) (i32.add (i32.const 1) (call $body)))
+              (func (export "run") (result i32)
+                (resume $ct (cont.new $ct (ref.func $body)))))
+        "#)
+        .unwrap_err();
+        assert_eq!(error.downcast::<Trap>().unwrap(), Trap::StackOverflow);
+    }
+}
